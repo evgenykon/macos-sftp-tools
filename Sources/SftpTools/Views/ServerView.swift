@@ -22,7 +22,6 @@ struct ServerView: View {
         VStack(alignment: .leading, spacing: 12) {
             systemSection
             ownSection
-            forwardSection
             logSection
         }
         .padding(16)
@@ -53,9 +52,6 @@ struct ServerView: View {
                 LabeledRow("Публичный IP") {
                     Text(model.publicIP ?? "—").font(.callout).textSelection(.enabled)
                 }
-                LabeledRow("WAN роутера") {
-                    Text(model.routerWANIP ?? "—").font(.callout).textSelection(.enabled)
-                }
                 LabeledRow("Локальный IP") {
                     Text(model.localIP ?? "—").font(.callout).textSelection(.enabled)
                 }
@@ -72,14 +68,6 @@ struct ServerView: View {
                 }
                 LabeledRow("Снаружи") {
                     externalStatusView
-                }
-
-                if let note = doubleNATNote {
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.leading, 160)
                 }
 
                 if model.system.online && model.external.isOpen, let ip = model.publicIP, let port = model.system.listenPorts.first {
@@ -113,11 +101,6 @@ struct ServerView: View {
         f.dateFormat = "HH:mm:ss"
         return f
     }()
-
-    private var doubleNATNote: String? {
-        guard let publicIP = model.publicIP, let wan = model.routerWANIP, publicIP != wan else { return nil }
-        return "Роутер видит WAN-адрес \(wan), а публичный IP — \(publicIP): перед роутером ещё один NAT (ONT/провайдер). Проброс на роутере сам по себе может не открыть порт — может понадобиться проброс и на ONT."
-    }
 
     private func onlineHint(ip: String, port: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -219,50 +202,6 @@ struct ServerView: View {
             StatusBadge(kind: .ok, text: "Работает на порту \(port)")
         case .failed:
             StatusBadge(kind: .warn, text: "Ошибка запуска")
-        }
-    }
-
-    // MARK: Port forwarding
-
-    private var forwardSection: some View {
-        SectionCard("Доступ снаружи — проброс порта (UPnP)",
-                    subtitle: "Открывает порт на роутере через UPnP IGD и направляет его на sshd на этом Mac") {
-            VStack(spacing: 8) {
-                LabeledRow("Внешний порт") {
-                    TextField("2222", text: $model.externalPort)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 90)
-                }
-                LabeledRow("Пробросить на") {
-                    Picker("", selection: $model.forwardTarget) {
-                        Text("Системный sshd (\(model.system.listenPorts.first ?? 22))").tag(ServerModel.ForwardTarget.system)
-                        Text("Свой sshd (\(model.own.port ?? Int(model.ownPort) ?? 2222))").tag(ServerModel.ForwardTarget.own)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 360)
-                }
-                if let status = model.mappingStatus {
-                    LabeledRow("Результат") {
-                        Text(status)
-                            .font(.callout)
-                            .foregroundStyle(model.mappingOK ? Color.green : Color.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                Divider()
-
-                HStack(spacing: 10) {
-                    Button("Открыть порт") { model.openPort() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.mappingBusy || staticContent)
-                    Button("Закрыть порт") { model.closePort() }
-                        .disabled(model.mappingBusy || staticContent)
-                    if model.mappingBusy { ProgressView().controlSize(.small) }
-                    Spacer()
-                }
-            }
         }
     }
 

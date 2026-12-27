@@ -27,7 +27,6 @@ enum SnapshotRunner {
         case "server":
             server.system = SystemSSHD(sshdPath: "/usr/sbin/sshd", remoteLoginEnabled: true, listenPorts: [22])
             server.publicIP = "46.138.30.39"
-            server.routerWANIP = "192.168.1.4"
             server.localIP = "192.168.2.139"
             server.external = .open("85 мс")
             server.lastChecked = Date()
@@ -35,24 +34,20 @@ enum SnapshotRunner {
             server.log.append("Публичный IP 46.138.30.39 — доступен снаружи (85 мс)", level: .success)
             server.log.append("Снаружи 46.138.30.39:22 — доступен (85 мс)", level: .success)
             server.log.append("Подключение: evgenykon@1.2.3.4:55123 (publickey)", level: .success)
-            render(AnyView(ServerView(model: server, staticContent: true).frame(width: 880, height: 1150)), to: path)
+            render(AnyView(ServerView(model: server, staticContent: true).frame(width: 880, height: 960)), to: path)
 
         case "server-own":
             server.system = SystemSSHD(sshdPath: "/usr/sbin/sshd", remoteLoginEnabled: false, listenPorts: [])
             server.publicIP = "46.138.30.39"
-            server.routerWANIP = "192.168.1.4"
             server.localIP = "192.168.2.139"
             server.external = .closed("сервер не запущен")
             server.own.phase = .running(2222)
             server.ownPort = "2222"
-            server.mappingStatus = "Проброс создан: 2222 → 192.168.2.139:2222"
-            server.mappingOK = true
             server.log.append("Запуск sshd на порту 2222, папка /Users/evgenykon/Downloads")
             server.log.append("sshd слушает порт 2222", level: .success)
             server.log.append("Входящее соединение: 192.168.2.55 port 51234 on 192.168.2.139 port 2222")
             server.log.append("Подключение: evgenykon@192.168.2.55:51234 (publickey)", level: .success)
-            server.log.append("Проброс создан: 2222 → 192.168.2.139:2222", level: .success)
-            render(AnyView(ServerView(model: server, staticContent: true).frame(width: 880, height: 1150)), to: path)
+            render(AnyView(ServerView(model: server, staticContent: true).frame(width: 880, height: 960)), to: path)
 
         default: // client-idle
             client.host = "sftp.example.com"

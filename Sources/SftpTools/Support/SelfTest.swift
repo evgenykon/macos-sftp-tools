@@ -1,6 +1,6 @@
 import Foundation
 
-/// Headless end-to-end check: probes, UPnP discovery, own sshd + real SFTP upload through the client model.
+/// Headless end-to-end check: probes, external reachability, own sshd + real SFTP upload through the client model.
 @MainActor
 enum SelfTest {
     private static var failures: [String] = []
@@ -73,16 +73,7 @@ enum SelfTest {
         check("public IP detected", publicIP != nil, publicIP ?? "nil")
         check("local IP detected", localIP != nil, localIP ?? "nil")
 
-        // 4. UPnP discovery + read-only queries
-        switch UPnP.discover() {
-        case .success(let device):
-            let wan = UPnP.externalIP(device: device)
-            check("UPnP IGD discovered", true, "\(device.controlURL.absoluteString) WAN=\(wan ?? "nil")")
-        case .failure(let error):
-            print("[INFO] UPnP IGD not available — \(error.message)")
-        }
-
-        // 5. External reachability service (known-open public endpoint)
+        // 4. External reachability service (known-open public endpoint)
         let openCheck = NetworkInfo.externalTCPCheck(host: "1.1.1.1", port: 443)
         check("external check reports open port", openCheck.isOpen, "\(openCheck)")
 
