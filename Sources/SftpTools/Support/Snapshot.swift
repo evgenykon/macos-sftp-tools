@@ -26,21 +26,18 @@ enum SnapshotRunner {
 
         case "server":
             server.system = SystemSSHD(sshdPath: "/usr/sbin/sshd", remoteLoginEnabled: true, listenPorts: [22])
-            server.publicIP = "46.138.30.39"
             server.localIP = "192.168.2.139"
-            server.external = .open("85 мс")
+            server.localReachable = true
             server.lastChecked = Date()
             server.log.append("Проверка: sshd есть, Remote Login вкл, порты 22")
-            server.log.append("Публичный IP 46.138.30.39 — доступен снаружи (85 мс)", level: .success)
-            server.log.append("Снаружи 46.138.30.39:22 — доступен (85 мс)", level: .success)
+            server.log.append("Локальный IP 192.168.2.139, порт отвечает в сети")
             server.log.append("Подключение: evgenykon@1.2.3.4:55123 (publickey)", level: .success)
             render(AnyView(ServerView(model: server, staticContent: true).frame(width: 880, height: 960)), to: path)
 
         case "server-own":
             server.system = SystemSSHD(sshdPath: "/usr/sbin/sshd", remoteLoginEnabled: false, listenPorts: [])
-            server.publicIP = "46.138.30.39"
             server.localIP = "192.168.2.139"
-            server.external = .closed("сервер не запущен")
+            server.localReachable = nil
             server.own.phase = .running(2222)
             server.ownPort = "2222"
             server.log.append("Запуск sshd на порту 2222, папка /Users/evgenykon/Downloads")

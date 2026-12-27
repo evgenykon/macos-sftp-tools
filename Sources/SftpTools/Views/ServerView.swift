@@ -49,9 +49,6 @@ struct ServerView: View {
                     Text("\(model.sshUser) (текущий)")
                         .font(.callout)
                 }
-                LabeledRow("Публичный IP") {
-                    Text(model.publicIP ?? "—").font(.callout).textSelection(.enabled)
-                }
                 LabeledRow("Локальный IP") {
                     Text(model.localIP ?? "—").font(.callout).textSelection(.enabled)
                 }
@@ -66,11 +63,11 @@ struct ServerView: View {
                         }
                     }
                 }
-                LabeledRow("Снаружи") {
-                    externalStatusView
+                LabeledRow("В сети") {
+                    localStatusView
                 }
 
-                if model.system.online && model.external.isOpen, let ip = model.publicIP, let port = model.system.listenPorts.first {
+                if model.system.online, model.localReachable == true, let ip = model.localIP, let port = model.system.listenPorts.first {
                     onlineHint(ip: ip, port: port)
                 }
 
@@ -80,7 +77,7 @@ struct ServerView: View {
                     Button("Проверить состояние") { model.refresh() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.checking || staticContent)
-                    Button("Проверить снаружи") { model.checkExternal() }
+                    Button("Проверить порт") { model.checkPort() }
                         .disabled(model.checking || !model.isOnline || staticContent)
                     if model.checking {
                         ProgressView().controlSize(.small)
@@ -104,7 +101,7 @@ struct ServerView: View {
 
     private func onlineHint(ip: String, port: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Сервер онлайн и доступен снаружи")
+            Text("Сервер онлайн и доступен в локальной сети")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.green)
             Text("sftp \(model.sshUser)@\(ip) -P \(port)")
@@ -117,14 +114,14 @@ struct ServerView: View {
     }
 
     @ViewBuilder
-    private var externalStatusView: some View {
-        switch model.external {
-        case .open(let detail):
-            StatusBadge(kind: .ok, text: "Доступен снаружи (\(detail))")
-        case .closed(let detail):
-            StatusBadge(kind: .warn, text: "Недоступен снаружи (\(detail))")
-        case .unknown(let detail):
-            StatusBadge(kind: .off, text: "Не проверено (\(detail))")
+    private var localStatusView: some View {
+        switch model.localReachable {
+        case .some(true):
+            StatusBadge(kind: .ok, text: "Порт отвечает" + (model.localIP.map { " (\($0))" } ?? ""))
+        case .some(false):
+            StatusBadge(kind: .warn, text: "Порт не отвечает")
+        case .none:
+            StatusBadge(kind: .off, text: "Не проверено")
         }
     }
 

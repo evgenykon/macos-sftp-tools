@@ -1,6 +1,6 @@
 import Foundation
 
-/// Headless end-to-end check: probes, external reachability, own sshd + real SFTP upload through the client model.
+/// Headless end-to-end check: probes, own sshd + real SFTP upload through the client model.
 @MainActor
 enum SelfTest {
     private static var failures: [String] = []
@@ -68,16 +68,10 @@ enum SelfTest {
         check("sshd probe returns result", true, "installed=\(probe.installed) remoteLogin=\(probe.remoteLoginEnabled) ports=\(probe.listenPorts)")
 
         // 3. Network info
-        let publicIP = NetworkInfo.publicIP()
         let localIP = NetworkInfo.localIP()
-        check("public IP detected", publicIP != nil, publicIP ?? "nil")
         check("local IP detected", localIP != nil, localIP ?? "nil")
 
-        // 4. External reachability service (known-open public endpoint)
-        let openCheck = NetworkInfo.externalTCPCheck(host: "1.1.1.1", port: 443)
-        check("external check reports open port", openCheck.isOpen, "\(openCheck)")
-
-        // 6. Own sshd + client upload round trip
+        // 5. Own sshd + client upload round trip
         let tmp = URL(fileURLWithPath: "/tmp/sftptools-selftest")
         try? FileManager.default.removeItem(at: tmp)
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

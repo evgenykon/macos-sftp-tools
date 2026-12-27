@@ -6,9 +6,8 @@ import Observation
 final class ServerModel {
     // System sshd
     var system = SystemSSHD()
-    var publicIP: String?
     var localIP: String?
-    var external: ExternalCheck = .unknown("не проверено")
+    var localReachable: Bool?
     var checking = false
     var lastChecked: Date?
 
@@ -63,67 +62,48 @@ final class ServerModel {
 
     // MARK: Actions
 
-    /// Status scan: system sshd, public/local address, external reachability of the listening port.
+    /// Status scan: system sshd, local address, and whether the listening port answers in the local network.
     func refresh() {
         guard !checking else { return }
         checking = true
-        external = .unknown("проверяется…")
         Task {
             let result = await Task.detached { () -> ScanResult in
                 var scan = ScanResult()
                 scan.system = SSHDProbe.probe()
-                scan.publicIP = NetworkInfo.publicIP()
                 scan.localIP = NetworkInfo.localIP()
-                if let ip = scan.publicIP, let port = scan.system.listenPorts.first {
-                    scan.external = NetworkInfo.externalTCPCheck(host: ip, port: port)
-                } else {
-                    scan.external = .closed("сервер не запущен")
+                scan.localReachable = nil
+                if let ip = scan.localIP, let port = scan.system.listenPorts.first {
+                    scan.localReachable = NetworkInfo.localTCPCheck(host: ip, port: port)
                 }
                 return scan
             }.value
 
             self.system = result.system
-            self.publicIP = result.publicIP
             self.localIP = result.localIP
-            self.external = result.external
+            self.localReachable = result.localReachable
             self.lastChecked = Date()
             self.checking = false
             let ports = self.system.listenPorts.map(String.init).joined(separator: ",")
             self.log.append("Проверка: sshd \(self.system.installed ? "есть" : "нет"), Remote Login \(self.system.remoteLoginEnabled ? "вкл" : "выкл"), порты \(ports.isEmpty ? "—" : ports)")
-            if let ip = self.publicIP {
-                let ext: String
-                switch self.external {
-                case .open(let detail): ext = "доступен снаружи (\(detail))"
-                case .closed(let detail): ext = "недоступен снаружи (\(detail))"
-                case .unknown(let detail): ext = "неизвестно (\(detail))"
-                }
-                self.log.append("Публичный IP \(ip) — \(ext)")
+            if let ip = self.localIP {
+                self.log.append("Локальный IP \(ip)" + (self.localReachable == true ? ", порт отвечает в сети" : ""))
             }
         }
     }
 
-    /// External reachability probe of whatever port is serving SFTP right now.
-    func checkExternal() {
+    /// Checks locally that the currently serving port accepts TCP connections.
+    func checkPort() {
         guard !checking else { return }
-        guard let ip = publicIP else {
-            external = .unknown("не удалось определить публичный IP")
-            return
-        }
-        guard let port = activeListenPort else {
-            external = .closed("сервер не запущен")
+        guard let ip = localIP, let port = activeListenPort else {
+            localReachable = nil
             return
         }
         checking = true
-        external = .unknown("проверяется…")
         Task {
-            let result = await Task.detached { NetworkInfo.externalTCPCheck(host: ip, port: port) }.value
-            self.external = result
+            let ok = await Task.detached { NetworkInfo.localTCPCheck(host: ip, port: port) }.value
+            self.localReachable = ok
             self.checking = false
-            switch result {
-            case .open(let detail): self.log.append("Снаружи \(ip):\(port) — доступен (\(detail))", level: .success)
-            case .closed(let detail): self.log.append("Снаружи \(ip):\(port) — недоступен (\(detail))", level: .error)
-            case .unknown(let detail): self.log.append("Проверка \(ip):\(port) не удалась: \(detail)", level: .error)
-            }
+            self.log.append("Порт \(ip):\(port) " + (ok ? "отвечает" : "не отвечает"), level: ok ? .success : .error)
         }
     }
 
@@ -167,7 +147,6 @@ final class ServerModel {
 
 private struct ScanResult: Sendable {
     var system = SystemSSHD()
-    var publicIP: String?
     var localIP: String?
-    var external: ExternalCheck = .unknown("не проверено")
+    var localReachable: Bool?
 }
