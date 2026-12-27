@@ -31,6 +31,7 @@ final class ClientModel {
     var phase: Phase = .idle
     var uploading = false
     var lastUpload: String?
+    var currentUploadName: String?
 
     let log = LogStore(name: "client")
 
@@ -40,6 +41,9 @@ final class ClientModel {
     private var process: StreamingProcess?
     private var uploadProcess: StreamingProcess?
     private var sessionLines: [String] = []
+    private var uploadQueue: [URL] = []
+    private var batchTotal = 0
+    private var batchDone = 0
 
     private enum Keys {
         static let host = "client.host"
@@ -237,26 +241,52 @@ final class ClientModel {
     }
 
     func upload(_ url: URL) {
+        upload([url])
+    }
+
+    /// Queues one or more dropped files; they are uploaded one after another.
+    func upload(_ urls: [URL]) {
         guard phase.isConnected else {
             log.append("Сначала подключитесь к серверу", level: .error)
             return
         }
-        guard let target = validate(), let auth = authContext() else { return }
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            log.append("Файл не найден: \(url.path)", level: .error)
-            return
+        guard validate() != nil, authContext() != nil else { return }
+        var accepted: [URL] = []
+        for url in urls {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                log.append("Файл не найден: \(url.path)", level: .error)
+                continue
+            }
+            var isDirectory: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            if isDirectory.boolValue {
+                log.append("Папки не поддерживаются — перетащите файлы: \(url.lastPathComponent)", level: .error)
+                continue
+            }
+            accepted.append(url)
         }
-        var isDirectory: ObjCBool = false
-        FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-        guard !isDirectory.boolValue else {
-            log.append("Перетащите файл, а не папку", level: .error)
-            return
-        }
-        guard !uploading else {
-            log.append("Дождитесь окончания текущей загрузки", level: .error)
-            return
-        }
+        guard !accepted.isEmpty else { return }
+        if !uploading { batchDone = 0; batchTotal = accepted.count }
+        else { batchTotal += accepted.count }
+        uploadQueue.append(contentsOf: accepted)
+        if !uploading { startNextUpload() }
+        else { log.append("В очереди на загрузку: \(uploadQueue.count + 1)") }
+    }
 
+    private func startNextUpload() {
+        guard !uploadQueue.isEmpty else {
+            uploading = false
+            currentUploadName = nil
+            return
+        }
+        guard phase.isConnected, let target = validate(), let auth = authContext() else {
+            uploadQueue.removeAll()
+            uploading = false
+            currentUploadName = nil
+            return
+        }
+        let url = uploadQueue.removeFirst()
+        currentUploadName = url.lastPathComponent
         let destination = remotePath(for: url.lastPathComponent)
         let script = "put \"\(escape(url.path))\" \"\(escape(destination))\"\nbye\n"
         log.append("Загрузка: \(url.lastPathComponent) → \(destination)")
@@ -286,14 +316,25 @@ final class ClientModel {
         proc.onExit = { [weak self] status in
             Task { @MainActor in
                 guard let self else { return }
-                self.uploading = false
                 self.uploadProcess = nil
+                self.batchDone += 1
                 if status == 0 && failure.get == nil {
                     self.lastUpload = url.lastPathComponent
                     self.log.append("Файл загружен: \(url.lastPathComponent) → \(destination)", level: .success)
                 } else {
                     let message = failure.get ?? "код \(status)"
                     self.log.append("Загрузка не удалась: \(message)", level: .error)
+                }
+                if self.batchDone >= self.batchTotal && self.uploadQueue.isEmpty {
+                    if self.batchTotal > 1 {
+                        self.log.append("Загрузка завершена: \(self.batchDone) файл(ов)", level: .success)
+                    }
+                }
+                if self.uploadQueue.isEmpty {
+                    self.uploading = false
+                    self.currentUploadName = nil
+                } else {
+                    self.startNextUpload()
                 }
             }
         }
@@ -304,16 +345,29 @@ final class ClientModel {
         } catch {
             uploading = false
             uploadProcess = nil
+            uploadQueue.removeAll()
+            currentUploadName = nil
             log.append("Не удалось запустить sftp: \(error.localizedDescription)", level: .error)
         }
     }
 
+    var uploadQueueIsEmpty: Bool { uploadQueue.isEmpty }
+
     /// Drop-zone status text.
     var dropHint: String {
-        if phase.isConnected {
-            if uploading { return "Загрузка…" }
-            return "Перетащите файл сюда — он загрузится в \(remoteDir.trimmingCharacters(in: .whitespaces).isEmpty ? "/" : remoteDir)"
+        let dir = remoteDir.trimmingCharacters(in: .whitespaces).isEmpty ? "/" : remoteDir
+        guard phase.isConnected else { return "Сначала подключитесь к серверу" }
+        if uploading {
+            let total = max(batchTotal, 1)
+            let index = min(batchDone + 1, total)
+            let name = currentUploadName ?? ""
+            let queued = uploadQueue.count
+            let tail = queued > 0 ? ", в очереди ещё \(queued)" : ""
+            return total > 1 ? "Загрузка \(index) из \(total): \(name)\(tail)" : "Загрузка: \(name)\(tail)"
         }
-        return "Сначала подключитесь к серверу"
+        if let last = lastUpload {
+            return "Перетащите файлы сюда — загрузятся в \(dir). Последний: \(last)"
+        }
+        return "Перетащите один или несколько файлов — загрузятся в \(dir)"
     }
 }

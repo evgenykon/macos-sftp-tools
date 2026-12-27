@@ -148,7 +148,7 @@ struct DropZoneView: View {
     let uploading: Bool
     let hint: String
     var staticContent: Bool = false
-    let onFile: (URL) -> Void
+    let onFiles: ([URL]) -> Void
 
     @State private var isTargeted = false
 
@@ -187,10 +187,22 @@ struct DropZoneView: View {
     }
 
     private func handle(_ providers: [NSItemProvider]) {
-        for provider in providers {
+        guard !providers.isEmpty else { return }
+        let slots = ValueBox<[URL?]>(Array(repeating: nil, count: providers.count))
+        let remaining = ValueBox(providers.count)
+        for (index, provider) in providers.enumerated() {
             provider.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
-                guard let data, let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
-                DispatchQueue.main.async { onFile(url) }
+                if let data, let url = URL(dataRepresentation: data, relativeTo: nil) {
+                    var current = slots.get
+                    if index < current.count { current[index] = url }
+                    slots.set(current)
+                }
+                let left = remaining.get - 1
+                remaining.set(left)
+                if left == 0 {
+                    let urls = slots.get.compactMap { $0 }
+                    DispatchQueue.main.async { onFiles(urls) }
+                }
             }
         }
     }
@@ -199,10 +211,10 @@ struct DropZoneView: View {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.prompt = "Загрузить"
-        if panel.runModal() == .OK, let url = panel.url {
-            onFile(url)
+        if panel.runModal() == .OK, !panel.urls.isEmpty {
+            onFiles(panel.urls)
         }
     }
 }

@@ -91,7 +91,7 @@ struct ClientView: View {
                          uploading: model.uploading,
                          hint: model.dropHint,
                          staticContent: staticContent,
-                         onFile: { model.upload($0) })
+                         onFiles: { model.upload($0) })
 
             Spacer(minLength: 0)
         }

@@ -134,6 +134,26 @@ enum SelfTest {
                 let content = (try? String(contentsOf: uploadedFile, encoding: .utf8)) ?? ""
                 check("file uploaded to save folder", uploaded && content == payload, "\(uploadedFile.path) content=\(content.count) chars")
 
+                // Drop of several files at once: both must land in the save folder.
+                let secondFile = tmp.appendingPathComponent("second.txt")
+                let secondPayload = "second file from multi-drop\n"
+                try? secondPayload.write(to: secondFile, atomically: true, encoding: .utf8)
+                let thirdFile = tmp.appendingPathComponent("third.txt")
+                let thirdPayload = "third\n"
+                try? thirdPayload.write(to: thirdFile, atomically: true, encoding: .utf8)
+                client.upload([secondFile, thirdFile])
+                for _ in 0..<150 {
+                    if !client.uploading && client.uploadQueueIsEmpty { break }
+                    try? await Task.sleep(nanoseconds: 150_000_000)
+                }
+                let secondInbox = inbox.appendingPathComponent("second.txt")
+                let thirdInbox = inbox.appendingPathComponent("third.txt")
+                let secondContent = (try? String(contentsOf: secondInbox, encoding: .utf8)) ?? ""
+                let thirdContent = (try? String(contentsOf: thirdInbox, encoding: .utf8)) ?? ""
+                check("multi-file drop uploads every file",
+                      secondContent == secondPayload && thirdContent == thirdPayload,
+                      "second=\(secondContent.count) chars, third=\(thirdContent.count) chars")
+
                 client.disconnect()
                 check("client disconnected", client.phase == .idle)
             }
