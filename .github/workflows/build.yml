@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Build release binary
+        run: swift build -c release
+
+      - name: Build app bundle
+        run: make app
+
+      - name: Package app
+        run: |
+          mkdir -p out
+          ditto -c -k --keepParent "dist/SFTP Tools.app" "out/SFTP-Tools.zip"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SFTP-Tools-macOS
+          path: out/SFTP-Tools.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SFTP-Tools-macOS
+          path: out
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" out/SFTP-Tools.zip \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "SFTP Tools ${GITHUB_REF_NAME}" \
+            --generate-notes
