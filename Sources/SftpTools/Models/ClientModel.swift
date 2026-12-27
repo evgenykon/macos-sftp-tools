@@ -55,6 +55,10 @@ final class ClientModel {
     }
 
     init() {
+        // With @Observable, didSet fires even for assignments inside init, and saveDefaults() writes
+        // every field — so persistence must be muted until all fields have been loaded.
+        persist = false
+        defer { persist = true }
         let defaults = UserDefaults.standard
         host = defaults.string(forKey: Keys.host) ?? ""
         port = defaults.string(forKey: Keys.port) ?? "22"
@@ -63,6 +67,9 @@ final class ClientModel {
         keyPath = defaults.string(forKey: Keys.keyPath) ?? ""
         remoteDir = defaults.string(forKey: Keys.remoteDir) ?? ""
         password = Self.loadPassword()
+        if ProcessInfo.processInfo.environment["SFTPTOOLS_SUPPRESS_INIT_LOG"] == nil {
+            AppPaths.log("[client] init: host=\(host.isEmpty ? "—" : host) port=\(port) user=\(user.isEmpty ? "—" : user) auth=\(authMode.rawValue) pw=\(password.isEmpty ? "нет" : "есть") dir=\(remoteDir.isEmpty ? "—" : remoteDir)")
+        }
     }
 
     /// The password is kept in a 0600 file next to the app's other data.

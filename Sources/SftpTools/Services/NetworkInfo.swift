@@ -61,14 +61,23 @@ enum NetworkInfo {
     /// Is <ip>:<port> reachable from the outside? Asks check-host.net nodes to open a TCP connection.
     static func externalTCPCheck(host: String, port: Int) -> ExternalCheck {
         let headers = ["-H", "Accept: application/json", "-H", "User-Agent: SftpTools/1.0"]
-        let request = Shell.run(
-            "/usr/bin/curl",
-            ["-sS", "-m", "12"] + headers + ["https://check-host.net/check-tcp?host=\(host):\(port)&max_nodes=3"]
-        )
-        guard request.ok,
-              let requestData = request.stdout.data(using: .utf8),
-              let requestJSON = try? JSONSerialization.jsonObject(with: requestData) as? [String: Any],
-              let requestID = requestJSON["request_id"] as? String else {
+        // check-host.net occasionally throttles: retry the submit a couple of times.
+        var requestID: String?
+        for attempt in 0..<3 {
+            let request = Shell.run(
+                "/usr/bin/curl",
+                ["-sS", "-m", "12"] + headers + ["https://check-host.net/check-tcp?host=\(host):\(port)&max_nodes=3"]
+            )
+            if request.ok,
+               let requestData = request.stdout.data(using: .utf8),
+               let requestJSON = try? JSONSerialization.jsonObject(with: requestData) as? [String: Any],
+               let id = requestJSON["request_id"] as? String {
+                requestID = id
+                break
+            }
+            if attempt < 2 { Thread.sleep(forTimeInterval: 1.5) }
+        }
+        guard let requestID else {
             return .unknown("сервис проверки недоступен")
         }
 

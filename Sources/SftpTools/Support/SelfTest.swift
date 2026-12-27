@@ -24,20 +24,44 @@ enum SelfTest {
         // 1b. Persistence round trip (settings + credentials), then restore the originals
         let first = ClientModel()
         let original = (first.host, first.port, first.user, first.authMode, first.password, first.keyPath, first.remoteDir)
-        first.host = "persist.example.com"
-        first.password = "pw-123"
-        let second = ClientModel()
-        check("server settings persisted", second.host == "persist.example.com", second.host)
-        check("credentials persisted", second.password == "pw-123")
+        let originalCredsRaw = try? Data(contentsOf: AppPaths.credentials)
+
+        // Simulate a previous session's saved connection and make sure a fresh model loads it verbatim.
+        let d = UserDefaults.standard
+        d.set("192.0.2.10", forKey: "client.host")
+        d.set("21", forKey: "client.port")
+        d.set("stored-user", forKey: "client.user")
+        d.set("key", forKey: "client.authMode")
+        d.set("/keys/id_ed25519", forKey: "client.keyPath")
+        d.set("/inbox", forKey: "client.remoteDir")
+        try? "{\"password\":\"stored-pw\"}".write(to: AppPaths.credentials, atomically: true, encoding: .utf8)
+
+        let loaded = ClientModel()
+        check("all settings reloaded on launch",
+              loaded.host == "192.0.2.10" && loaded.port == "21" && loaded.user == "stored-user"
+                && loaded.authMode == .key && loaded.keyPath == "/keys/id_ed25519" && loaded.remoteDir == "/inbox",
+              "\(loaded.host) / \(loaded.port) / \(loaded.user) / \(loaded.authMode.rawValue) / \(loaded.keyPath) / \(loaded.remoteDir)")
+        check("credentials reloaded on launch", loaded.password == "stored-pw", loaded.password.isEmpty ? "пусто" : "есть")
+        check("launch does not overwrite stored settings",
+              d.string(forKey: "client.user") == "stored-user" && d.string(forKey: "client.keyPath") == "/keys/id_ed25519",
+              "\(d.string(forKey: "client.user") ?? "nil") / \(d.string(forKey: "client.keyPath") ?? "nil")")
         let perms = ((try? FileManager.default.attributesOfItem(atPath: AppPaths.credentials.path)[.posixPermissions]) as? NSNumber)?.intValue ?? 0
         check("credentials file mode is 0600", perms == 0o600, String(perms, radix: 8))
-        first.host = original.0
-        first.port = original.1
-        first.user = original.2
-        first.authMode = original.3
-        first.password = original.4
-        first.keyPath = original.5
-        first.remoteDir = original.6
+
+        // Restore the user's real values (write directly: assigning the same values would not trigger didSet).
+        d.set(original.0, forKey: "client.host")
+        d.set(original.1, forKey: "client.port")
+        d.set(original.2, forKey: "client.user")
+        d.set(original.3.rawValue, forKey: "client.authMode")
+        d.set(original.5, forKey: "client.keyPath")
+        d.set(original.6, forKey: "client.remoteDir")
+        if let originalCredsRaw { try? originalCredsRaw.write(to: AppPaths.credentials, options: .atomic) }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: AppPaths.credentials.path)
+        _ = first
+        let after = ClientModel()
+        check("restored values persist",
+              after.host == original.0 && after.user == original.2 && after.password == original.4,
+              "\(after.user) / pw:\(after.password.isEmpty ? "пусто" : "есть")")
 
         // 2. System probes
         let probe = SSHDProbe.probe()
